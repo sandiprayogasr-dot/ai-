@@ -1,0 +1,115 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Validation Blueprints ---
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'lastLogin'])
+        && data.uid == request.auth.uid
+        && data.email is string && data.email.size() < 256
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() < 128))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() < 1024));
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll(['userId', 'title', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'title', 'model', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && data.title is string && data.title.size() <= 128
+        && (!('model' in data) || (data.model is string && data.model.size() <= 64));
+    }
+
+    function isValidMedia(m) {
+      return m is map
+        && m.keys().hasOnly(['type', 'mediaId', 'name', 'duration', 'size', 'url'])
+        && m.type in ['audio', 'video', 'image', 'file']
+        && (!('mediaId' in m) || (m.mediaId is string && m.mediaId.size() <= 128))
+        && (!('name' in m) || (m.name is string && m.name.size() <= 256))
+        && (!('duration' in m) || m.duration is number)
+        && (!('size' in m) || m.size is number)
+        && (!('url' in m) || (m.url is string && m.url.size() <= 2048));
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['conversationId', 'userId', 'role', 'content', 'createdAt'])
+        && data.keys().hasOnly(['conversationId', 'userId', 'role', 'content', 'imageUrl', 'media', 'createdAt'])
+        && data.conversationId is string && data.conversationId.size() <= 128
+        && data.userId == request.auth.uid
+        && data.role in ['user', 'assistant', 'system']
+        && data.content is string && data.content.size() <= 200000
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() < 2048))
+        && (!('media' in data) || isValidMedia(data.media));
+    }
+
+    // --- Collections ---
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidUser(incoming());
+    }
+
+    match /conversations/{conversationId} {
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow get: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidConversation(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && existing().userId == request.auth.uid
+        && (
+          // Action 1: Message added - updates only the updatedAt timestamp
+          (incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt'])
+            && (incoming().updatedAt == request.time || incoming().updatedAt is timestamp))
+          ||
+          // Action 2: Standard conversation updates (e.g. title changes)
+          (isValidConversation(incoming())
+            && incoming().createdAt == existing().createdAt
+            && (incoming().updatedAt == request.time || incoming().updatedAt is timestamp)
+            && incoming().userId == existing().userId)
+        );
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    match /conversations/{conversationId}/messages/{messageId} {
+      allow list, get: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid
+      );
+      allow create: if isSignedIn()
+        && isValidMessage(incoming())
+        && incoming().conversationId == conversationId
+        && get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid;
+      allow delete: if isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid
+      );
+    }
+
+    // Health check test connection rule
+    match /test/{docId} {
+      allow read: if true;
+    }
+  }
+}

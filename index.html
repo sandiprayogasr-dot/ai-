@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="id" class="dark-theme">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Neuks AI — Asisten Cerdas Multimodal</title>
+    <meta name="description" content="Neuks AI adalah asisten cerdas multimodal untuk obrolan, pemrograman, riset web, belajar, kuis pintar, suara, dan studio video." />
+    <meta property="og:title" content="Neuks AI — Asisten Cerdas Multimodal" />
+    <meta property="og:description" content="Neuks AI adalah asisten cerdas multimodal untuk obrolan, pemrograman, riset web, belajar, kuis pintar, suara, dan studio video." />
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('neuks_theme_pref') || localStorage.getItem('nexus_theme') || 'dark';
+          var resolved = 'dark-theme';
+          if (pref === 'light' || pref === 'light-theme') {
+            resolved = 'light-theme';
+          } else if (pref === 'system') {
+            resolved = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light-theme' : 'dark-theme';
+          }
+          document.documentElement.classList.remove('light-theme', 'dark-theme');
+          document.documentElement.classList.add(resolved);
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./src/main.tsx"></script>
+  </body>
+</html>
